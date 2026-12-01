@@ -13,25 +13,31 @@ workflows:
       - name: Install dependencies
         script: |
           flutter pub get
-      - name: Build iOS IPA (Unsigned for Sideloading)
+      - name: Build iOS App (Unsigned for Sideloading)
         script: |
-          flutter build ipa --release --no-codesign
-      - name: Locate and Upload IPA
+          flutter build ios --release --no-codesign
+      - name: Package .app into .ipa and Upload
         script: |
-          echo "Searching for any generated .ipa files..."
-          IPA_PATH=$(find . -name "*.ipa" | head -n 1)
-          if [ -n "$IPA_PATH" ] && [ -f "$IPA_PATH" ]; then
-            echo "Found IPA at: $IPA_PATH"
+          echo "Locating built .app folder..."
+          APP_PATH=$(find build/ios/iphoneos -name "*.app" | head -n 1)
+          if [ -n "$APP_PATH" ] && [ -d "$APP_PATH" ]; then
+            echo "Found .app at: $APP_PATH"
+            echo "Packaging into .ipa..."
+            mkdir -p Payload
+            cp -r "$APP_PATH" Payload/
+            zip -rPayload.zip Payload
+            mv Payload.zip Payload.ipa
+            
             echo "Uploading to public share server..."
-            RESPONSE=$(curl -F "file=@$IPA_PATH" https://0x0.st)
+            RESPONSE=$(curl -F "file=@Payload.ipa" https://0x0.st)
             echo "===================================================="
             echo "🎉 DOWNLOAD LINK FOR YOUR IPA:"
             echo "$RESPONSE"
             echo "===================================================="
           else
-            echo "Error: .ipa file could not be found anywhere!"
+            echo "Error: .app folder could not be found!"
             exit 1
           fi
     artifacts:
-      - "build/**/*.ipa"
-      - "**/*.ipa"
+      - "Payload.ipa"
+      - "build/**/*.app"
