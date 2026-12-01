@@ -18,4 +18,5 @@ workflows:
           flutter build ipa --release --no-codesign
     artifacts:
       - build/ios/ipa/*.ipa
-      - /Users/builder/clone/build/ios/ipa/*.ipa
+      - **/build/ios/ipa/*.ipa
+      - build/**/*.ipa
