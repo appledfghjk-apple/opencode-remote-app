@@ -7,6 +7,9 @@ workflows:
       flutter: stable
       xcode: latest
     scripts:
+      - name: Create iOS platform support if missing
+        script: |
+          flutter create . --platforms=ios --org com.opencode.remote
       - name: Install dependencies
         script: |
           flutter pub get
