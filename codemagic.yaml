@@ -1,43 +1,68 @@
 workflows:
-  ios-release-workflow:
-    name: iOS Release Workflow
-    max_build_duration: 30
-    instance_type: mac_mini_m1
+  ios-unsigned:
+    name: iOS Unsigned IPA (local http ready)
+    instance_type: mac_mini_m2
+    max_build_duration: 60
     environment:
       flutter: stable
       xcode: latest
+      cocoapods: default
+
     scripts:
-      - name: Create iOS platform support if missing
+      - name: Generate ios/ project
         script: |
-          flutter create . --platforms=ios --org com.opencode.remote
+          set -e
+          rm -rf /tmp/iosgen
+          flutter create --platforms=ios --org com.opencode.remote --project-name opencodeRemote /tmp/iosgen
+          rm -rf "$CM_BUILD_DIR/ios"
+          cp -R /tmp/iosgen/ios "$CM_BUILD_DIR/ios"
+
+      - name: Patch Info.plist (name + local network + ATS)
+        script: |
+          set -e
+          PLIST="$CM_BUILD_DIR/ios/Runner/Info.plist"
+          PB=/usr/libexec/PlistBuddy
+          $PB -c "Set :CFBundleDisplayName OpenCode Remote" "$PLIST" || \
+            $PB -c "Add :CFBundleDisplayName string 'OpenCode Remote'" "$PLIST"
+          # Keep the same bundle id as the previously built app, so a reinstall upgrades it instead of adding a duplicate
+          $PB -c "Set :CFBundleIdentifier com.opencode.remote.opencodeRemote" "$PLIST" || true
+          $PB -c "Add :NSLocalNetworkUsageDescription string 'Connects to the OpenCode server on your local network.'" "$PLIST" || true
+          $PB -c "Add :NSAppTransportSecurity dict" "$PLIST" || true
+          $PB -c "Add :NSAppTransportSecurity:NSAllowsArbitraryLoads bool true" "$PLIST" || true
+          $PB -c "Add :NSAppTransportSecurity:NSAllowsLocalNetworking bool true" "$PLIST" || true
+          echo "=== Info.plist check (source) ==="
+          $PB -c "Print :NSAppTransportSecurity" "$PLIST"
+          $PB -c "Print :NSLocalNetworkUsageDescription" "$PLIST"
+
       - name: Install dependencies
         script: |
+          set -e
           flutter pub get
-      - name: Build iOS App (Unsigned for Sideloading)
+
+      - name: Build unsigned app
         script: |
+          set -e
           flutter build ios --release --no-codesign
-      - name: Package .app into .ipa and Upload
+
+      - name: Verify built Info.plist
         script: |
-          echo "Locating built .app folder..."
-          APP_PATH=$(find build/ios/iphoneos -name "*.app" | head -n 1)
-          if [ -n "$APP_PATH" ] && [ -d "$APP_PATH" ]; then
-            echo "Found .app at: $APP_PATH"
-            echo "Packaging into .ipa..."
-            mkdir -p Payload
-            cp -r "$APP_PATH" Payload/
-            zip -rPayload.zip Payload
-            mv Payload.zip Payload.ipa
-            
-            echo "Uploading to public share server..."
-            RESPONSE=$(curl -F "file=@Payload.ipa" https://0x0.st)
-            echo "===================================================="
-            echo "🎉 DOWNLOAD LINK FOR YOUR IPA:"
-            echo "$RESPONSE"
-            echo "===================================================="
-          else
-            echo "Error: .app folder could not be found!"
-            exit 1
-          fi
+          set -e
+          APP_PLIST="build/ios/iphoneos/Runner.app/Info.plist"
+          /usr/libexec/PlistBuddy -c "Print :NSAppTransportSecurity" "$APP_PLIST"
+          /usr/libexec/PlistBuddy -c "Print :NSLocalNetworkUsageDescription" "$APP_PLIST"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP_PLIST"
+
+      - name: Package unsigned .ipa
+        script: |
+          set -e
+          rm -rf Payload
+          mkdir -p Payload
+          cp -R build/ios/iphoneos/Runner.app Payload/
+          rm -f opencode-remote-unsigned.ipa
+          zip -qry opencode-remote-unsigned.ipa Payload
+          echo "=== IPA contents (top) ==="
+          unzip -l opencode-remote-unsigned.ipa | head -n 8
+          ls -lh opencode-remote-unsigned.ipa
+
     artifacts:
-      - "Payload.ipa"
-      - "build/**/*.app"
+      - opencode-remote-unsigned.ipa
