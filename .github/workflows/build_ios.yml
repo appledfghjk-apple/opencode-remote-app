@@ -1,40 +1,60 @@
-name: Build iOS App
+name: Build iOS IPA
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [ main ]
   workflow_dispatch:
 
 jobs:
   build:
-    runs-on: macos-13
+    runs-on: macos-15
+    timeout-minutes: 60
 
     steps:
-      - name: Checkout repository
+      - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Set up Java
-        uses: actions/setup-java@v5
-        with:
-          distribution: 'zulu'
-          java-version: '17'
+      - name: Show toolchain
+        run: |
+          xcodebuild -version
+          sw_vers
 
-      - name: Set up Flutter
+      - name: Set up Flutter (latest stable)
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.19.x'
-          channel: 'stable'
+          channel: stable
           cache: true
+
+      - name: Generate missing ios/ project
+        run: |
+          flutter create --platforms=ios --org com.opencode --project-name remote \
+            "$RUNNER_TEMP/iosgen"
+          cp -R "$RUNNER_TEMP/iosgen/ios" ios
+
+      - name: Patch Info.plist
+        run: |
+          PLIST=ios/Runner/Info.plist
+          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName OpenCode Remote" "$PLIST" || true
+          /usr/libexec/PlistBuddy -c "Add :NSLocalNetworkUsageDescription string 'Connects to the OpenCode server on your local network.'" "$PLIST" || true
 
       - name: Install dependencies
         run: flutter pub get
 
-      - name: Build iOS App (Release / Unsigned for Sideloading)
-        run: |
-          flutter build ipa --release --no-codesign
+      - name: Build unsigned app
+        run: flutter build ios --release --no-codesign
 
-      - name: Upload IPA Artifact
+      - name: Package unsigned .ipa
+        run: |
+          mkdir -p Payload
+          cp -R build/ios/iphoneos/Runner.app Payload/
+          zip -qry opencode-remote-unsigned.ipa Payload
+          ls -lh opencode-remote-unsigned.ipa
+          unzip -l opencode-remote-unsigned.ipa | head -20
+
+      - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: ios-release-ipa
-          path: build/ios/ipa/*.ipa
+          name: opencode-remote-ipa
+          path: opencode-remote-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 14
