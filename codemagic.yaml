@@ -13,7 +13,7 @@ workflows:
         script: |
           set -e
           rm -rf /tmp/iosgen
-          flutter create --platforms=ios --org com.opencode.remote --project-name opencodeRemote /tmp/iosgen
+          flutter create --platforms=ios --org com.opencode.remote --project-name opencode_remote /tmp/iosgen
           rm -rf "$CM_BUILD_DIR/ios"
           cp -R /tmp/iosgen/ios "$CM_BUILD_DIR/ios"
 
